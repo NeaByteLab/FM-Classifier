@@ -46,11 +46,12 @@ export default (() => {
     const spectrum = new Float64Array(size / 2 + 1)
     const frames = Math.min(64, Math.max(1, Math.ceil(samples.length / size)))
     for (let frame = 0; frame < frames; frame += 1) {
-      const values = Array.from({ length: size }, (_, index) => {
-        const source = frame * size + index
-        return source < samples.length ? samples[source]! * state.audio.window[index]! : 0
-      })
-      const transformed = Numeric.fft(values)
+      const transformed = Numeric.fft(
+        Array.from({ length: size }, (_, index) => {
+          const source = frame * size + index
+          return source < samples.length ? samples[source]! * state.audio.window[index]! : 0
+        })
+      )
       transformed[0].forEach((value, index) => {
         spectrum[index] = spectrum[index]! + value ** 2 + transformed[1][index]! ** 2
       })
@@ -59,9 +60,11 @@ export default (() => {
     const bands = Numeric.normalize(
       Array.from({ length: state.audio.bands }, (_, band) => {
         const start = Math.floor(maximum ** (band / state.audio.bands))
-        const end = Math.max(start + 1, Math.floor(maximum ** ((band + 1) / state.audio.bands)))
         return Math.log1p(
-          spectrum.subarray(start, end).reduce((sum, value) => sum + value / frames, 0)
+          spectrum.subarray(
+            start,
+            Math.max(start + 1, Math.floor(maximum ** ((band + 1) / state.audio.bands)))
+          ).reduce((sum, value) => sum + value / frames, 0)
         )
       })
     )
@@ -77,75 +80,6 @@ export default (() => {
         : 0
     }))
     return scale(bands)
-  }
-
-  /**
-   * Decode media with backend tools.
-   * @description Decodes data URI then extracts features.
-   * @param kind - Media kind image or audio
-   * @param value - Base64 media data URI
-   * @returns Extracted feature vector
-   * @throws {TypeError} When media data URI is invalid
-   * @throws {RangeError} When media decoding fails
-   * @example
-   * ```ts
-   * back('image', imageUri)
-   * // returns image feature vector
-   * ```
-   */
-  function back(kind: 'image' | 'audio', value: unknown): number[] {
-    if (kind === 'image') {
-      return image(run(value, 'image', state.image.args, 65536))
-    }
-    const raw = run(value, 'audio', state.audio.args, 8388608)
-    const count = Math.floor(raw.length / 4)
-    if (!(count > 0)) {
-      throw new RangeError('Decoded audio contains no 32-bit float samples')
-    }
-    const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
-    return audio(
-      Float32Array.from({ length: count }, (_, index) => view.getFloat32(index * 4, true))
-    )
-  }
-
-  /**
-   * Decode media in browser.
-   * @description Uses browser APIs to extract features.
-   * @param kind - Media kind image or audio
-   * @param value - Base64 media data URI
-   * @returns Promise resolving to feature vector
-   * @throws {TypeError} When media data URI is invalid
-   * @throws {RangeError} When media decoding fails
-   * @example
-   * ```ts
-   * await browser('image', imageUri)
-   * // returns image feature vector
-   * ```
-   */
-  async function browser(kind: 'image' | 'audio', value: unknown): Promise<number[]> {
-    if (kind === 'image') {
-      const bitmap = await createImageBitmap(new Blob([buffer(value, 'image')]))
-      const element = typeof OffscreenCanvas === 'function'
-        ? new OffscreenCanvas(state.image.grid, state.image.grid)
-        : document.createElement('canvas')
-      element.width = state.image.grid
-      element.height = state.image.grid
-      const context = element.getContext('2d')
-      if (!(context !== null)) {
-        throw new TypeError('Canvas 2D context is unavailable in this browser environment')
-      }
-      const drawing = context as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D
-      drawing.drawImage(bitmap, 0, 0, state.image.grid, state.image.grid)
-      const data = drawing.getImageData(0, 0, state.image.grid, state.image.grid).data
-      bitmap.close()
-      return image(data.filter((_, index) => index % 4 !== 3))
-    }
-    const context = new OfflineAudioContext(1, 16000, 8000)
-    const bytes = buffer(value, 'audio')
-    const decoded = await context.decodeAudioData(
-      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
-    )
-    return audio(decoded.getChannelData(0).slice(0, 16000))
   }
 
   /**
@@ -167,22 +101,15 @@ export default (() => {
         `Media sample for ${kind} must be a base64 data URI string, received ${Guard.brief(value)}`
       )
     }
-    const match = state.pattern.exec(value as string)
-    if (!(match !== null)) {
+    const match = state.pattern.exec(value)
+    if (!(match !== null && match[1]!.toLowerCase() === kind)) {
       throw new TypeError(
-        `Media sample for ${kind} must be a base64 data URI, received ${Guard.brief(value)}`
-      )
-    }
-    if (!(match![1]!.toLowerCase() === kind)) {
-      throw new TypeError(
-        `Media sample for ${kind} must use a ${kind} MIME type, received ${
-          match![1]!.toLowerCase()
-        }`
+        `Media sample for ${kind} must be a ${kind} base64 data URI, received ${Guard.brief(value)}`
       )
     }
     try {
       return Uint8Array.from(
-        atob(match![2]!.replace(/\s+/g, '')),
+        atob(match[2]!.replace(/\s+/g, '')),
         (character) => character.charCodeAt(0)
       )
     } catch {
@@ -216,8 +143,12 @@ export default (() => {
     const histogram = new Array<number>(state.image.bins).fill(0)
     for (let cell = 0; cell < grid * grid; cell += 1) {
       const index = cell * 3
-      const value = (features[index]! + features[index + 1]! + features[index + 2]!) / 3
-      const bucket = Math.min(state.image.bins - 1, Math.floor(value * state.image.bins))
+      const bucket = Math.min(
+        state.image.bins - 1,
+        Math.floor(
+          (features[index]! + features[index + 1]! + features[index + 2]!) / 3 * state.image.bins
+        )
+      )
       histogram[bucket] = histogram[bucket]! + 1
     }
     features.push(...histogram.map((value) => value / (grid * grid)))
@@ -237,7 +168,10 @@ export default (() => {
    * ```
    */
   function recall(kind: string, value: unknown): number[] | undefined {
-    return state.cache.get(kind + '|' + Numeric.hash(String(value), 0))?.slice()
+    if (!(typeof value === 'string')) {
+      return undefined
+    }
+    return state.cache.get(kind + '|' + value)?.slice()
   }
 
   /**
@@ -245,19 +179,16 @@ export default (() => {
    * @description Spawns FFmpeg to decode media bytes.
    * @param value - Base64 media data URI
    * @param kind - Media kind string
-   * @param args - FFmpeg argument string
-   * @param maxBuffer - Maximum output buffer size
    * @returns Decoded raw output bytes
    * @throws {DOMException} When Node or FFmpeg is unavailable
    * @throws {RangeError} When decoder process fails
    * @example
    * ```ts
-   * run(imageUri, 'image', state.image.args, 65536)
+   * run(imageUri, 'image')
    * // returns raw pixel bytes
    * ```
    */
-  function run(value: unknown, kind: string, args: string, maxBuffer: number): Uint8Array {
-    const bytes = buffer(value, kind)
+  function run(value: unknown, kind: string): Uint8Array {
     const child = (globalThis as {
       process?: { getBuiltinModule?: (name: string) => unknown }
     }).process?.getBuiltinModule?.('child_process') as {
@@ -273,8 +204,15 @@ export default (() => {
         'NotSupportedError'
       )
     }
-    const options = { input: bytes, maxBuffer, windowsHide: true }
-    const result = child.spawnSync(state.command, args.split(' '), options)
+    const result = child.spawnSync(
+      state.command,
+      (kind === 'image' ? state.image.args : state.audio.args).split(' '),
+      {
+        input: buffer(value, kind),
+        maxBuffer: kind === 'image' ? 65536 : 8388608,
+        windowsHide: true
+      }
+    )
     if (result.error !== undefined) {
       if (result.error.code === 'ENOENT') {
         throw new DOMException(
@@ -310,9 +248,7 @@ export default (() => {
    * ```
    */
   function scale(features: number[]): number[] {
-    const average = Numeric.mean(features)
-    const deviation = Numeric.std(features)
-    return features.map((value) => (value - average) / (deviation || 1))
+    return features.map((value) => (value - Numeric.mean(features)) / (Numeric.std(features) || 1))
   }
 
   /**
@@ -332,7 +268,7 @@ export default (() => {
     if (state.cache.size >= 64) {
       state.cache.delete(state.cache.keys().next().value!)
     }
-    state.cache.set(kind + '|' + Numeric.hash(String(value), 0), features)
+    state.cache.set(kind + '|' + String(value), features)
     return features.slice()
   }
 
@@ -345,6 +281,7 @@ export default (() => {
      * @returns Feature vector
      * @throws {TypeError} When media data URI is invalid
      * @throws {RangeError} When media decoding fails
+     * @throws {DOMException} When media backend APIs are unavailable
      * @example
      * ```ts
      * media.features('image', imageUri)
@@ -356,17 +293,36 @@ export default (() => {
       if (cached !== undefined) {
         return cached
       }
-      return store(kind, value, back(kind, value))
+      if (kind === 'image') {
+        return store(kind, value, image(run(value, 'image')))
+      }
+      const raw = run(value, 'audio')
+      const count = Math.floor(raw.length / 4)
+      if (!(count > 0)) {
+        throw new RangeError('Decoded audio contains no 32-bit float samples')
+      }
+      return store(
+        kind,
+        value,
+        audio(
+          Float32Array.from(
+            { length: count },
+            (_, index) =>
+              new DataView(raw.buffer, raw.byteOffset, raw.byteLength).getFloat32(index * 4, true)
+          )
+        )
+      )
     },
 
     /**
      * Extract media features asynchronously.
-     * @description Uses browser APIs when document exists.
+     * @description Uses browser APIs in windows and web workers.
      * @param kind - Media kind image or audio
      * @param value - Base64 media data URI
      * @returns Promise resolving to feature vector
      * @throws {TypeError} When media data URI is invalid
      * @throws {RangeError} When media decoding fails
+     * @throws {DOMException} When media backend or browser APIs are unavailable
      * @example
      * ```ts
      * await media.featuresAsync('image', imageUri)
@@ -374,14 +330,68 @@ export default (() => {
      * ```
      */
     async featuresAsync(kind: 'image' | 'audio', value: unknown): Promise<number[]> {
-      if (typeof document === 'undefined') {
+      if (
+        !(typeof window !== 'undefined' ||
+          typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope === 'function')
+      ) {
         return this.features(kind, value)
       }
       const cached = recall(kind, value)
       if (cached !== undefined) {
         return cached
       }
-      return store(kind, value, await browser(kind, value))
+      if (kind === 'image') {
+        if (!(typeof createImageBitmap === 'function')) {
+          throw new DOMException('createImageBitmap is unavailable', 'NotSupportedError')
+        }
+        const bitmap = await createImageBitmap(new Blob([buffer(value, 'image')]))
+        let drawing: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null = null
+        if (typeof OffscreenCanvas === 'function') {
+          drawing = new OffscreenCanvas(state.image.grid, state.image.grid).getContext('2d')
+        }
+        if (drawing === null && typeof document !== 'undefined') {
+          const canvas = document.createElement('canvas')
+          canvas.width = state.image.grid
+          canvas.height = state.image.grid
+          drawing = canvas.getContext('2d')
+        }
+        if (drawing === null) {
+          bitmap.close()
+          throw new TypeError('Canvas 2D context is unavailable in this browser environment')
+        }
+        drawing.drawImage(bitmap, 0, 0, state.image.grid, state.image.grid)
+        bitmap.close()
+        return store(
+          kind,
+          value,
+          image(
+            drawing.getImageData(0, 0, state.image.grid, state.image.grid).data.filter(
+              (_, index) => index % 4 !== 3
+            )
+          )
+        )
+      }
+      const scope = globalThis as unknown as {
+        OfflineAudioContext?: new (...args: [number, number, number]) => OfflineAudioContext
+        webkitOfflineAudioContext?: new (...args: [number, number, number]) => OfflineAudioContext
+      }
+      const Context = scope.OfflineAudioContext ?? scope.webkitOfflineAudioContext
+      if (!(typeof Context === 'function')) {
+        throw new DOMException('OfflineAudioContext is unavailable', 'NotSupportedError')
+      }
+      return store(
+        kind,
+        value,
+        audio(
+          (await new Promise<AudioBuffer>((resolve, reject) => {
+            new Context(1, 16000, 8000).decodeAudioData(
+              buffer(value, 'audio').buffer,
+              resolve,
+              reject
+            )
+          })).getChannelData(0).slice(0, 16000)
+        )
+      )
     }
   }
 })()
