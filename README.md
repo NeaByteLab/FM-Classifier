@@ -30,7 +30,7 @@ npm install @neabyte/fm-classifier
 </script>
 ```
 
-Media decoding on Node and Deno requires `ffmpeg` on `PATH`. Browser media prediction uses `predictAsync` and browser image and audio decoders.
+Media decoding on Node and Deno requires `ffmpeg` on `PATH`. Browser and worker media prediction uses `predictAsync` with browser image and audio decoders.
 
 ## Usage
 
@@ -289,19 +289,17 @@ model.predict({ audio: 'data:audio/wav;base64,...' })
 | Image         | 8x8 RGB pixels plus 8-bin luminance histogram, standardized per sample |
 | Audio         | 16 log FFT bands plus 4 RMS segments from 2 seconds at 8 kHz           |
 
-For small numeric tables, quadratic expansion is paired with a closed-form ridge readout. Other feature maps use softmax or sigmoid gradient descent.
+For small numeric tables, quadratic expansion is paired with a closed-form ridge readout. Other feature maps use averaged Perceptron updates.
 
 ## Training Config
 
 | Option           | Default | Description                                  |
 | ---------------- | ------: | -------------------------------------------- |
 | `seed`           |     `0` | Hash salt and deterministic training seed    |
-| `epochs`         |     `8` | Gradient descent epochs for non-ridge models |
-| `learningRate`   |     `2` | Gradient descent step size                   |
-| `regularization` |  `0.01` | L2 penalty on non-bias weights               |
+| `epochs`         |     `8` | Perceptron epochs for non-ridge models       |
 | `hashSize`       |   `128` | Number of hashed string feature buckets      |
 
-Text classification usually improves with `hashSize` from 1024 to 4096 and `epochs` from 32 to 80. Image and audio models often improve with 32 to 80 epochs. Quadratic ridge tables ignore `epochs` and `learningRate`.
+Text classification usually improves with `hashSize` from 1024 to 4096 and `epochs` from 32 to 80. Image and audio models often improve with 32 to 80 epochs. Quadratic ridge tables ignore `epochs`.
 
 ## Pattern Format
 
