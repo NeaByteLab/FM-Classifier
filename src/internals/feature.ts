@@ -28,38 +28,65 @@ export default (() => {
       salt: number,
       hashSize: number
     ): Types.FmFeatureSpec {
-      const skip = new Set(targets)
-      const keys = [...new Set(data.flatMap(Object.keys))].filter((key) => !skip.has(key))
+      const keys = [...new Set(data.flatMap(Object.keys))].filter((key) => !targets.includes(key))
+        .sort()
       const media = /^data:(image|audio)\//i
       const mediaField = keys.find((field) =>
         data.every((row) => typeof row[field] === 'string' && media.test(String(row[field])))
       )
       if (mediaField !== undefined) {
-        const match = media.exec(String(data[0]![mediaField]))!
-        const kind = match[1]!.toLowerCase() as Types.FmFeatureSpec['kind']
-        return { kind, numbers: [], strings: [], hashSize: 0, salt, mediaField }
+        return {
+          kind: media.exec(String(data[0]![mediaField]))![1]!
+            .toLowerCase() as Types.FmFeatureSpec['kind'],
+          numbers: [],
+          strings: [],
+          hashSize: 0,
+          salt,
+          mediaField,
+          expand: false
+        }
       }
-      keys.sort()
       const numbers: Types.FmFeatureSpec['numbers'] = []
       const strings: string[] = []
       for (const field of keys) {
-        const values = data.map((row) => row[field]).filter(
-          (value) => value !== null && value !== undefined
-        )
-        const numeric = values.length > 0 &&
-          values.every((value) => typeof value === 'boolean' || Number.isFinite(value))
-        if (numeric) {
-          const column = values.map(Number)
-          const spread = Numeric.std(column)
-          numbers.push({ name: field, mean: Numeric.mean(column), std: spread > 0 ? spread : 1 })
+        const column: number[] = []
+        let numeric = true
+        let sum = 0
+        for (let index = 0; index < data.length; index += 1) {
+          const value = data[index]![field]
+          if (value === null || value === undefined) {
+            continue
+          }
+          if (!(typeof value === 'boolean' || Number.isFinite(value))) {
+            numeric = false
+            break
+          }
+          const number = Number(value)
+          column.push(number)
+          sum += number
+        }
+        if (numeric && column.length > 0) {
+          const average = sum / column.length
+          let squares = 0
+          for (let index = 0; index < column.length; index += 1) {
+            squares += (column[index]! - average) ** 2
+          }
+          const spread = Math.sqrt(squares / column.length)
+          numbers.push({ name: field, mean: average, std: spread > 0 ? spread : 1 })
         } else {
           strings.push(field)
         }
       }
       const count = numbers.length
-      const expand = count >= 2 && count <= 16 && data.length >= count * (count + 3)
-      const size = strings.length > 0 ? hashSize : 0
-      return { kind: 'table', numbers, strings, hashSize: size, salt, mediaField: '', expand }
+      return {
+        kind: 'table',
+        numbers,
+        strings,
+        hashSize: strings.length > 0 ? hashSize : 0,
+        salt,
+        mediaField: '',
+        expand: count >= 2 && count <= 16 && data.length >= count * (count + 3)
+      }
     },
 
     /**
@@ -89,7 +116,11 @@ export default (() => {
           : typeof value === 'number'
           ? value
           : NaN
-        return Number.isFinite(numeric) ? (numeric - slot.mean) / slot.std : 0
+        if (!(Number.isFinite(numeric))) {
+          return 0
+        }
+        const normalized = (numeric - slot.mean) / slot.std
+        return normalized > 1e150 ? 1e150 : normalized < -1e150 ? -1e150 : normalized
       })
       if (spec.expand) {
         const length = features.length
@@ -112,9 +143,8 @@ export default (() => {
             const index = Numeric.hash(field + ':' + text, spec.salt) % spec.hashSize
             hashed[index] = hashed[index]! + 1
           }
-          const base = Numeric.hash(field + ':#', 0)
           for (let start = 0; start < text.length; start += 1) {
-            let value = base
+            let value = Numeric.hash(field + ':#', 0)
             for (let offset = 0; offset < 4 && start + offset < text.length; offset += 1) {
               value ^= text.charCodeAt(start + offset)
               value = Math.imul(value, 16777619)
