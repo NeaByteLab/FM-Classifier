@@ -78,179 +78,51 @@ export default (() => {
     create(pattern: string): Types.FmModel {
       const model = this.decode(pattern)
       const feature = model.feature
-      if (!Guard.record(feature)) {
-        throw new TypeError(`Pattern feature must be an object, received ${Guard.brief(feature)}`)
-      }
-      if (!['table', 'image', 'audio'].includes(feature.kind)) {
-        throw new TypeError(
-          `Pattern feature kind must be table, image, or audio, received ${
-            Guard.brief(feature.kind)
-          }`
-        )
-      }
-      if (feature.expand !== undefined && typeof feature.expand !== 'boolean') {
-        throw new TypeError(
-          `Pattern feature expand must be a boolean, received ${Guard.brief(feature.expand)}`
-        )
-      }
-      if (!Array.isArray(feature.numbers)) {
-        throw new TypeError(
-          `Pattern feature numbers must be an array, received ${Guard.brief(feature.numbers)}`
-        )
-      }
-      feature.numbers.forEach((slot, index) => {
-        if (!Guard.record(slot)) {
-          throw new TypeError(
-            `Pattern feature numbers[${index}] must be an object, received ${Guard.brief(slot)}`
-          )
-        }
-        if (typeof slot.name !== 'string') {
-          throw new TypeError(
-            `Pattern feature numbers[${index}].name must be a string, received ${
-              Guard.brief(slot.name)
-            }`
-          )
-        }
-        if (!Number.isFinite(slot.mean)) {
-          throw new TypeError(
-            `Pattern feature numbers[${index}].mean must be a finite number, received ${
-              Guard.brief(slot.mean)
-            }`
-          )
-        }
-        if (!Number.isFinite(slot.std) || slot.std <= 0) {
-          throw new TypeError(
-            `Pattern feature numbers[${index}].std must be a positive finite number, received ${
-              Guard.brief(slot.std)
-            }`
-          )
-        }
-      })
       if (
-        feature.expand === true &&
-        (feature.kind !== 'table' || feature.numbers.length < 2 || feature.numbers.length > 16)
+        !(Guard.record(feature) && ['table', 'image', 'audio'].includes(feature.kind) &&
+          typeof feature.expand === 'boolean' && Array.isArray(feature.numbers) &&
+          feature.numbers.every((slot) =>
+            Guard.record(slot) && typeof slot.name === 'string' &&
+            Number.isFinite(slot.mean) && Number.isFinite(slot.std) && slot.std > 0
+          ) &&
+          !(feature.expand &&
+            (feature.kind !== 'table' || feature.numbers.length < 2 ||
+              feature.numbers.length > 16)) &&
+          Array.isArray(feature.strings) &&
+          feature.strings.every((field) => typeof field === 'string') &&
+          Number.isInteger(feature.hashSize) && feature.hashSize >= 0 &&
+          Number.isFinite(feature.salt) && typeof feature.mediaField === 'string' &&
+          (feature.kind === 'table' || feature.mediaField.length > 0))
       ) {
-        throw new TypeError(
-          `Pattern feature expand requires table kind and 2 to 16 numeric features, received ${feature.kind} with ${feature.numbers.length} numbers`
-        )
+        throw new TypeError('Pattern feature must match the required schema')
       }
-      if (!Array.isArray(feature.strings)) {
-        throw new TypeError(
-          `Pattern feature strings must be an array, received ${Guard.brief(feature.strings)}`
-        )
-      }
-      feature.strings.forEach((field, index) => {
-        if (typeof field !== 'string') {
-          throw new TypeError(
-            `Pattern feature strings[${index}] must be a string, received ${Guard.brief(field)}`
-          )
-        }
-      })
-      if (!Number.isInteger(feature.hashSize) || feature.hashSize < 0) {
-        throw new TypeError(
-          `Pattern feature hashSize must be a non-negative integer, received ${
-            Guard.brief(feature.hashSize)
-          }`
-        )
-      }
-      if (!Number.isFinite(feature.salt)) {
-        throw new TypeError(
-          `Pattern feature salt must be a finite number, received ${Guard.brief(feature.salt)}`
-        )
-      }
-      if (typeof feature.mediaField !== 'string') {
-        throw new TypeError(
-          `Pattern feature mediaField must be a string, received ${Guard.brief(feature.mediaField)}`
-        )
-      }
-      if (feature.kind !== 'table' && feature.mediaField.length === 0) {
-        throw new TypeError(
-          `Pattern feature mediaField must be non-empty for ${feature.kind} features`
-        )
-      }
-      if (!Array.isArray(model.targets) || model.targets.length === 0) {
-        throw new RangeError(
-          `Pattern targets must be a non-empty array, received ${Guard.brief(model.targets)}`
-        )
+      if (!(Array.isArray(model.targets) && model.targets.length > 0)) {
+        throw new RangeError('Pattern targets must be a non-empty array')
       }
       const count = feature.numbers.length
-      const dimension = feature.kind === 'table'
-        ? (feature.expand ? count * (count + 3) / 2 : count) + feature.hashSize + 1
-        : state.sizes[feature.kind]!
       const names = new Set<string>()
       for (let index = 0; index < model.targets.length; index += 1) {
         const target = model.targets[index]!
-        if (!Guard.record(target)) {
-          throw new RangeError(
-            `Pattern target at index ${index} must be an object, received ${Guard.brief(target)}`
-          )
+        if (
+          !(Guard.record(target) &&
+            typeof target.name === 'string' && target.name.length > 0 &&
+            !names.has(target.name) &&
+            (target.kind === 'class' || target.kind === 'labels') &&
+            Array.isArray(target.labels) && target.labels.length > 0 &&
+            target.labels.every((label) => typeof label === 'string' && label.length > 0) &&
+            new Set(target.labels).size === target.labels.length &&
+            Array.isArray(target.weights) && target.weights.length === target.labels.length &&
+            target.weights.every((vector) =>
+              Array.isArray(vector) &&
+              vector.length === (feature.kind === 'table'
+                  ? (feature.expand ? count * (count + 3) / 2 : count) + feature.hashSize + 1
+                  : state.sizes[feature.kind]!) &&
+              vector.every((entry) => Number.isFinite(entry))
+            ))
+        ) {
+          throw new RangeError(`Pattern target at index ${index} must match the required schema`)
         }
-        const name = target.name
-        if (typeof name !== 'string' || name.length === 0) {
-          throw new RangeError(
-            `Pattern target at index ${index} name must be a non-empty string, received ${
-              Guard.brief(name)
-            }`
-          )
-        }
-        if (names.has(name)) {
-          throw new RangeError(`Pattern target name "${name}" is duplicated`)
-        }
-        if (target.kind !== 'class' && target.kind !== 'labels') {
-          throw new RangeError(
-            `Pattern target "${name}" kind must be class or labels, received ${
-              Guard.brief(target.kind)
-            }`
-          )
-        }
-        if (!Array.isArray(target.labels) || target.labels.length === 0) {
-          throw new RangeError(
-            `Pattern target "${name}" labels must be a non-empty array, received ${
-              Guard.brief(target.labels)
-            }`
-          )
-        }
-        const seen = new Set<string>()
-        target.labels.forEach((label, labelIndex) => {
-          if (typeof label !== 'string' || label.length === 0) {
-            throw new RangeError(
-              `Pattern target "${name}" label at index ${labelIndex} must be a non-empty string, received ${
-                Guard.brief(label)
-              }`
-            )
-          }
-          if (seen.has(label)) {
-            throw new RangeError(`Pattern target "${name}" label "${label}" is duplicated`)
-          }
-          seen.add(label)
-        })
-        const weights = target.weights
-        if (!Array.isArray(weights) || weights.length !== target.labels.length) {
-          throw new RangeError(
-            `Pattern target "${name}" weights must have ${target.labels.length} rows, received ${
-              Guard.brief(weights)
-            }`
-          )
-        }
-        for (let row = 0; row < weights.length; row += 1) {
-          const vector = weights[row]
-          if (!Array.isArray(vector) || vector.length !== dimension) {
-            throw new RangeError(
-              `Pattern target "${name}" weights row ${row} must have ${dimension} values, received ${
-                Array.isArray(vector) ? vector.length : Guard.brief(vector)
-              }`
-            )
-          }
-          const bad = vector.findIndex((entry) => !Number.isFinite(entry))
-          if (bad !== -1) {
-            throw new RangeError(
-              `Pattern target "${name}" weights row ${row} value ${bad} must be a finite number, received ${
-                Guard.brief(vector[bad])
-              }`
-            )
-          }
-        }
-        names.add(name)
+        names.add(target.name)
       }
       return {
         /**
@@ -335,8 +207,11 @@ export default (() => {
       }
       let parsed: unknown
       try {
-        const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0))
-        parsed = JSON.parse(state.decoder.decode(bytes))
+        parsed = JSON.parse(
+          state.decoder.decode(
+            Uint8Array.from(binary, (character) => character.charCodeAt(0))
+          )
+        )
       } catch {
         throw new SyntaxError('Pattern payload must decode to valid UTF-8 JSON')
       }
