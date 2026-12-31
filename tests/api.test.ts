@@ -1,6 +1,7 @@
 import type * as Types from '@app/types.ts'
 import * as Assert from '@std/assert'
 import FM from '@app/index.ts'
+import Media from '@app/internals/media.ts'
 
 async function dataUri(path: string, mime: string): Promise<string> {
   const bytes = await Deno.readFile(new URL(path, import.meta.url))
@@ -93,6 +94,73 @@ Deno.test('invalid inputs and malformed patterns throw standard errors', async (
       }),
     RangeError
   )
+  await Assert.assertRejects(
+    () =>
+      FM.train({
+        config: { epochs: null as unknown as number },
+        data: table,
+        target: 'result'
+      }),
+    RangeError
+  )
+  await Assert.assertRejects(
+    () =>
+      FM.train({
+        config: { learningRate: 2 } as unknown as Partial<Types.FmConfig>,
+        data: table,
+        target: 'result'
+      }),
+    RangeError
+  )
+  const legacy = decode(await FM.train({ data: table, target: 'result' }))
+  delete (legacy['feature'] as Record<string, unknown>)['expand']
+  Assert.assertThrows(() => FM.load('FM1.' + btoa(JSON.stringify(legacy))), TypeError)
+  const malformedFeature = decode(await FM.train({ data: table, target: 'result' }))
+  ;(malformedFeature['feature'] as Record<string, unknown>)['hashSize'] = -1
+  Assert.assertThrows(
+    () => FM.load('FM1.' + btoa(JSON.stringify(malformedFeature))),
+    TypeError
+  )
+  const malformedTarget = decode(await FM.train({ data: table, target: 'result' }))
+  ;(malformedTarget['targets'] as Record<string, unknown>[])[0]!['weights'] = []
+  Assert.assertThrows(
+    () => FM.load('FM1.' + btoa(JSON.stringify(malformedTarget))),
+    RangeError
+  )
+})
+
+Deno.test('media cache never bypasses sample validation', async () => {
+  const zero = await dataUri('./fixtures/mnist/0_0.png', 'image/png')
+  const one = await dataUri('./fixtures/mnist/1_0.png', 'image/png')
+  const pattern = await FM.train({
+    data: [
+      { image: zero, label: 'zero' },
+      { image: one, label: 'one' }
+    ],
+    target: 'label'
+  })
+  const model = FM.load(pattern)
+  Assert.assertEquals(
+    (model.predict({ image: zero })['label'] as Types.FmClassPrediction).label,
+    'zero'
+  )
+  const fake = { toString: () => zero }
+  Assert.assertThrows(() => Media.features('image', fake), TypeError)
+})
+
+Deno.test('media field selection is independent of key order', async () => {
+  const zero = await dataUri('./fixtures/mnist/0_0.png', 'image/png')
+  const one = await dataUri('./fixtures/mnist/1_0.png', 'image/png')
+  const pattern = await FM.train({
+    data: [
+      { z: zero, a: zero, label: 'zero' },
+      { a: one, z: one, label: 'one' }
+    ],
+    target: 'label'
+  })
+  const stored = decode(pattern)
+  const feature = stored['feature'] as Record<string, unknown>
+  Assert.assertEquals(feature['mediaField'], 'a')
 })
 
 Deno.test('media uri accepts case and whitespace variations', async () => {
@@ -206,6 +274,13 @@ Deno.test('small numeric table uses expanded ridge features', async () => {
   Assert.assertEquals(
     (model.predict({ x: 1, y: 1 })['label'] as Types.FmClassPrediction).label,
     'zero'
+  )
+  const extreme = model.predict({ x: 1e308, y: -1e308 })['label'] as Types.FmClassPrediction
+  Assert.assertEquals(Object.values(extreme.probabilities).every(Number.isFinite), true)
+  Assert.assertEquals(
+    Math.abs(Object.values(extreme.probabilities).reduce((sum, value) => sum + value, 0) - 1) <
+      1e-12,
+    true
   )
 })
 
