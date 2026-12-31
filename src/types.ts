@@ -3,9 +3,29 @@
  * @description Exposes load and train entry points.
  */
 export type FmApi = {
-  /** Load model from pattern */
+  /**
+   * Load model from pattern.
+   * @description Decodes pattern into a callable model.
+   * @param pattern - Stored model pattern string
+   * @returns Loaded model instance
+   * @example
+   * ```ts
+   * api.load(pattern)
+   * // returns loaded model
+   * ```
+   */
   load(pattern: string): FmModel
-  /** Train model and return pattern */
+  /**
+   * Train model and return pattern.
+   * @description Trains classifier and returns stored pattern.
+   * @param input - Training input payload
+   * @returns Promise resolving to pattern string
+   * @example
+   * ```ts
+   * await api.train(input)
+   * // returns stored pattern string
+   * ```
+   */
   train(input: FmTrainInput): Promise<string>
 }
 
@@ -31,10 +51,6 @@ export type FmConfig = {
   seed: number
   /** Number of training epochs */
   epochs: number
-  /** Learning rate for updates */
-  learningRate: number
-  /** Regularization strength value */
-  regularization: number
   /** Number of hash buckets */
   hashSize: number
 }
@@ -64,7 +80,7 @@ export type FmFeatureSpec = {
   /** Media field name */
   mediaField: string
   /** Enable expanded numeric features */
-  expand?: boolean
+  expand: boolean
 }
 
 /**
@@ -72,9 +88,29 @@ export type FmFeatureSpec = {
  * @description Provides synchronous and asynchronous prediction methods.
  */
 export type FmModel = {
-  /** Predict synchronously from sample */
+  /**
+   * Predict synchronously from sample.
+   * @description Extracts features and returns predictions.
+   * @param sample - Input sample object
+   * @returns Prediction object keyed by target
+   * @example
+   * ```ts
+   * model.predict({ age: 21 })
+   * // returns prediction object
+   * ```
+   */
   predict(sample: Record<string, unknown>): FmPredictions
-  /** Predict asynchronously from sample */
+  /**
+   * Predict asynchronously from sample.
+   * @description Extracts features async then returns predictions.
+   * @param sample - Input sample object
+   * @returns Promise resolving to prediction object
+   * @example
+   * ```ts
+   * await model.predictAsync({ age: 21 })
+   * // returns prediction object
+   * ```
+   */
   predictAsync(sample: Record<string, unknown>): Promise<FmPredictions>
 }
 
