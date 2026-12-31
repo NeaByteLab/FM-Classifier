@@ -16,11 +16,10 @@ export default (() => {
    */
   function derive(line: number[]): number[] {
     const last = line.length - 1
-    return line.map((_, index) => {
-      const previous = line[Math.max(0, index - 1)]!
-      const next = line[Math.min(last, index + 1)]!
-      return (next - previous) / (index === 0 || index === last ? 1 : 2)
-    })
+    return line.map((_, index) =>
+      (line[Math.min(last, index + 1)]! - line[Math.max(0, index - 1)]!) /
+      (index === 0 || index === last ? 1 : 2)
+    )
   }
 
   /**
@@ -40,12 +39,11 @@ export default (() => {
     if (!(values.length > 0)) {
       throw new RangeError(`Cannot compute arg${direction} because the values array is empty`)
     }
-    const sign = direction === 'max' ? 1 : -1
     return values.reduce((best, value, index) => {
       if (Number.isNaN(value) && !Number.isNaN(values[best]!)) {
         return index
       }
-      return (value - values[best]!) * sign > 0 ? index : best
+      return (value - values[best]!) * (direction === 'max' ? 1 : -1) > 0 ? index : best
     }, 0)
   }
 
@@ -216,14 +214,15 @@ export default (() => {
           } instead of ${columns}`
         )
       }
-      const vertical = Array.from(
-        { length: columns },
-        (_, column) => derive(values.map((row) => row[column]!))
-      )
-      return [
+      return ((vertical: number[][]) => [
         values.map((_, row) => vertical.map((line) => line[row]!)),
         values.map(derive)
-      ]
+      ])(
+        Array.from(
+          { length: columns },
+          (_, column) => derive(values.map((row) => row[column]!))
+        )
+      )
     },
 
     /**
@@ -309,10 +308,11 @@ export default (() => {
       if (!(scores.length > 0)) {
         throw new RangeError('Cannot compute softmax because the scores array is empty')
       }
-      const maximum = Math.max(...scores)
-      const exponents = scores.map((score) => Math.exp(score - maximum))
-      const denominator = total(exponents)
-      const probabilities = exponents.map((value) => value / denominator)
+      const clean = scores.map((score) =>
+        Number.isFinite(score) ? score : score > 0 ? Number.MAX_VALUE : -Number.MAX_VALUE
+      )
+      const exponents = clean.map((score) => Math.exp(score - Math.max(...clean)))
+      const probabilities = exponents.map((value) => value / total(exponents))
       const last = probabilities.length - 1
       probabilities[last] = probabilities[last]! + (1 - total(probabilities))
       return probabilities
@@ -320,7 +320,7 @@ export default (() => {
 
     /**
      * Solve linear system.
-     * @description Solves matrix equation using Gauss Jordan.
+     * @description Solves matrix equation using Gaussian elimination.
      * @param matrix - Square coefficient matrix
      * @param right - Right side value matrix
      * @returns Solved value matrix
@@ -371,18 +371,26 @@ export default (() => {
             }`
           )
         }
-        const swap = rows[column]!
-        rows[column] = rows[pivot]!
-        rows[pivot] = swap
-        const pivotRow = rows[column]!.map((value) => value / rows[column]![column]!)
-        rows[column] = pivotRow
-        for (let row = 0; row < size; row += 1) {
-          const factor = rows[row]![column]!
-          if (row !== column && factor !== 0) {
-            rows[row] = rows[row]!.map((value, index) =>
-              index < column ? value : value - factor * pivotRow[index]!
-            )
+        ;[rows[column], rows[pivot]] = [rows[pivot]!, rows[column]!]
+        const pivotRow = rows[column]!
+        for (let row = column + 1; row < size; row += 1) {
+          const factor = rows[row]![column]! / pivotRow[column]!
+          if (factor !== 0) {
+            const line = rows[row]!
+            for (let index = column; index < size + outputs; index += 1) {
+              line[index] = line[index]! - factor * pivotRow[index]!
+            }
           }
+        }
+      }
+      for (let row = size - 1; row >= 0; row -= 1) {
+        const line = rows[row]!
+        for (let output = 0; output < outputs; output += 1) {
+          let value = line[size + output]!
+          for (let column = row + 1; column < size; column += 1) {
+            value -= line[column]! * rows[column]![size + output]!
+          }
+          line[size + output] = value / line[row]!
         }
       }
       return rows.map((row) => row.slice(size))
@@ -403,8 +411,15 @@ export default (() => {
       if (values.length === 0) {
         return 0
       }
-      const average = total(values) / values.length
-      return Math.sqrt(total(values.map((value) => (value - average) ** 2)) / values.length)
+      let sum = 0
+      for (let index = 0; index < values.length; index += 1) {
+        sum += values[index]!
+      }
+      let squares = 0
+      for (let index = 0; index < values.length; index += 1) {
+        squares += (values[index]! - sum / values.length) ** 2
+      }
+      return Math.sqrt(squares / values.length)
     }
   }
 })()
