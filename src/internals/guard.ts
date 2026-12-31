@@ -17,8 +17,7 @@ export default (() => {
      */
     brief(value: unknown): string {
       if (typeof value === 'string') {
-        const text = value.length > 60 ? value.slice(0, 60) + '...' : value
-        return JSON.stringify(text)
+        return JSON.stringify(value.length > 60 ? value.slice(0, 60) + '...' : value)
       }
       if (typeof value === 'number' || typeof value === 'boolean' || value === undefined) {
         return String(value)
