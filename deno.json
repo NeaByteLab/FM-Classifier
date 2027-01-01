@@ -10,12 +10,7 @@
     "allowUnusedLabels": false,
     "checkJs": false,
     "exactOptionalPropertyTypes": true,
-    "lib": [
-      "deno.ns",
-      "deno.window",
-      "dom",
-      "dom.iterable"
-    ],
+    "lib": ["deno.ns", "deno.window", "dom", "dom.iterable"],
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "noErrorTruncation": true,
@@ -38,8 +33,15 @@
   "fmt": {
     "bracePosition": "sameLine",
     "indentWidth": 2,
+    "json.trailingCommas": "never",
+    "jsx.bracketPosition": "nextLine",
+    "jsx.forceNewLinesSurroundingContent": true,
+    "jsx.multiLineParens": "always",
     "lineWidth": 100,
+    "newLineKind": "lf",
+    "nextControlFlowPosition": "sameLine",
     "proseWrap": "preserve",
+    "quoteProps": "asNeeded",
     "semiColons": false,
     "singleBodyPosition": "nextLine",
     "singleQuote": true,
@@ -50,34 +52,17 @@
     "useTabs": false
   },
   "lint": {
-    "include": [
-      "src/",
-      "tests/"
-    ],
+    "include": ["src/", "tests/"],
     "rules": {
-      "tags": [
-        "fresh",
-        "jsr",
-        "recommended",
-        "workspace"
-      ],
-      "exclude": [
-        "no-console",
-        "no-external-import",
-        "prefer-ascii",
-        "prefer-primordials"
-      ]
+      "tags": ["fresh", "jsr", "recommended", "workspace"],
+      "exclude": ["no-console", "no-external-import", "prefer-ascii", "prefer-primordials"]
     }
   },
   "lock": true,
   "nodeModulesDir": "auto",
   "test": {
-    "include": [
-      "tests/**/*.test.ts"
-    ],
-    "exclude": [
-      "tests/**/*.d.ts"
-    ]
+    "include": ["tests/**/*.test.ts"],
+    "exclude": ["tests/**/*.d.ts"]
   },
   "tasks": {
     "check": "deno fmt src/ && deno lint src/ && deno check src/",
@@ -90,11 +75,6 @@
     "@tests/": "./tests/"
   },
   "publish": {
-    "include": [
-      "src/",
-      "README.md",
-      "LICENSE",
-      "deno.json"
-    ]
+    "include": ["src/", "README.md", "LICENSE", "deno.json"]
   }
 }
